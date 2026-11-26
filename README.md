@@ -81,7 +81,7 @@ An enterprise-grade, agentic Retrieval-Augmented Generation (RAG) system built f
 │   │   ├── graph.py          # StateGraph definition & workflow compilation
 │   │   ├── nodes.py          # Planner, Retriever, and Responder nodes
 │   │   └── state.py          # AgentState Pydantic schema
-│   ├── injection/
+│   ├── ingestion/
 │   │   ├── __init__.py
 │   │   ├── chunking/         # Paragraph/semantic splitter (splitter.py)
 │   │   ├── loaders/          # Parsers for PDF, HTML, Office, and Text
@@ -151,10 +151,10 @@ Ingest domain documents into Qdrant Cloud Vector DB:
 
 ```bash
 # Ingest ground-truth domain data
-python -m app.injection.processor --data-dir data/true --source-type true
+python -m app.ingestion.processor --data-dir data/true --source-type true
 
 # (Optional) Ingest benchmark noisy data
-python -m app.injection.processor --data-dir data/noisy --source-type noisy
+python -m app.ingestion.processor --data-dir data/noisy --source-type noisy
 ```
 
 ### 2. Authenticate Observability (Logfire)
