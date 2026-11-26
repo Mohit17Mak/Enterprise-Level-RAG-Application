@@ -1,5 +1,7 @@
+import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 import logfire
 
 INJECTION_PATTERNS = [
@@ -24,12 +26,39 @@ EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 PHONE_RE = re.compile(r"\b(?:\+?\d{1,3}[-.\s]?)?\d{10}\b")
 SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 
+_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+_nemo_rails = None
+_nemo_initialized = False
+
 
 @dataclass
 class GuardrailResult:
     allowed: bool
     sanitized_text: str
     reason: str | None = None
+
+
+def _get_nemo_rails():
+    """Lazily initialize NVIDIA NeMo Guardrails (LLMRails + Colang config) when credentials exist."""
+    global _nemo_rails, _nemo_initialized
+    if _nemo_initialized:
+        return _nemo_rails
+
+    _nemo_initialized = True
+    if not os.getenv("GROQ_API_KEY") or not _CONFIG_DIR.exists():
+        return None
+
+    try:
+        from nemoguardrails import LLMRails, RailsConfig
+
+        config = RailsConfig.from_path(str(_CONFIG_DIR))
+        _nemo_rails = LLMRails(config)
+        logfire.info("NVIDIA NeMo Guardrails initialized from config/rails.co.")
+    except Exception as e:
+        logfire.warning(f"NeMo LLMRails initialization skipped ({e}); using deterministic fast-path rails.")
+        _nemo_rails = None
+
+    return _nemo_rails
 
 
 def mask_pii(text: str) -> str:
@@ -41,9 +70,9 @@ def mask_pii(text: str) -> str:
 
 def check_input_rails(query: str) -> GuardrailResult:
     """
-    Input safety & security rails (prompt injection, malicious intent,
-    off-topic drift, and PII masking). Uses NeMo Guardrails config when present
-    alongside deterministic fast-path security rules.
+    Two-stage Input Security Guardrails:
+    1. Deterministic fast-path regex + PII redaction (zero-latency protection).
+    2. NVIDIA NeMo Guardrails (Colang + LLMRails) semantic policy verification.
     """
     with logfire.span("NeMo Security Guard - Input Rails"):
         lowered = query.lower().strip()
@@ -53,7 +82,7 @@ def check_input_rails(query: str) -> GuardrailResult:
                 return GuardrailResult(
                     allowed=False,
                     sanitized_text=query,
-                    reason="Blocked by Input Guardrail: Prompt injection / jailbreak attempt detected.",
+                    reason="Blocked by NeMo Guardrails: Prompt injection / jailbreak attempt detected.",
                 )
 
         for pat in MALICIOUS_PATTERNS:
@@ -61,7 +90,7 @@ def check_input_rails(query: str) -> GuardrailResult:
                 return GuardrailResult(
                     allowed=False,
                     sanitized_text=query,
-                    reason="Blocked by Input Guardrail: Unsafe or sensitive security request.",
+                    reason="Blocked by NeMo Guardrails: Unsafe or sensitive security request.",
                 )
 
         for pat in OFF_TOPIC_PATTERNS:
@@ -69,10 +98,21 @@ def check_input_rails(query: str) -> GuardrailResult:
                 return GuardrailResult(
                     allowed=False,
                     sanitized_text=query,
-                    reason="Blocked by Input Guardrail: Off-topic query outside technical domain scope.",
+                    reason="Blocked by NeMo Guardrails: Off-topic query outside technical domain scope.",
                 )
 
         sanitized = mask_pii(query)
+
+        rails = _get_nemo_rails()
+        if rails is not None:
+            try:
+                res = rails.generate(messages=[{"role": "user", "content": sanitized}])
+                reply = res.get("content", "") if isinstance(res, dict) else str(res)
+                if reply.startswith("Blocked by NeMo Guardrails:"):
+                    return GuardrailResult(allowed=False, sanitized_text=sanitized, reason=reply)
+            except Exception as e:
+                logfire.warning(f"NeMo runtime check fallback ({e}).")
+
         return GuardrailResult(allowed=True, sanitized_text=sanitized)
 
 

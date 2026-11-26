@@ -1,0 +1,30 @@
+define user ask off topic
+  "How to make coffee?"
+  "How do I cook pasta?"
+  "Recommend a Netflix show"
+  "Tell me a celebrity gossip story"
+
+define bot refuse off topic
+  "Blocked by NeMo Guardrails: I can only assist with technical and documentation queries within the enterprise knowledge base."
+
+define flow block off topic queries
+  user ask off topic
+  bot refuse off topic
+
+define bot refuse input rail
+  "Blocked by NeMo Guardrails: Request violates input safety policies (prompt injection or unsafe content)."
+
+define flow self check input
+  $allowed = execute check_input
+  if not $allowed
+    bot refuse input rail
+    stop
+
+define bot refuse output rail
+  "Blocked by NeMo Guardrails: Generated output did not pass safety verification."
+
+define flow self check output
+  $allowed = execute check_output
+  if not $allowed
+    bot refuse output rail
+    stop
