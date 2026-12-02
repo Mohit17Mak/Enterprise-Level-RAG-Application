@@ -51,6 +51,20 @@ def test_query_conversational_bypasses_retriever(mock_get_llm, _mock_nemo):
 
 
 @patch("app.services.guardrails._get_nemo_rails", return_value=None)
+@patch("app.agents.nodes._get_llm")
+def test_query_normalizes_structured_content_blocks(mock_get_llm, _mock_nemo):
+    mock_llm = MagicMock()
+    mock_llm.invoke.return_value = SimpleNamespace(
+        content=[{"type": "text", "text": "Clean answer text.", "extras": {"signature": "abc"}}]
+    )
+    mock_get_llm.return_value = mock_llm
+
+    resp = client.post("/query", json={"query": "hello"})
+    assert resp.status_code == 200
+    assert resp.json()["answer"] == "Clean answer text."
+
+
+@patch("app.services.guardrails._get_nemo_rails", return_value=None)
 @patch("app.agents.nodes.rerank_documents")
 @patch("app.agents.nodes.QdrantClient")
 @patch("app.agents.nodes.embed_query", return_value=[0.1, 0.2, 0.3])

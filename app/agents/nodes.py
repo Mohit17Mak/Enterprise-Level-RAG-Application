@@ -1,3 +1,4 @@
+from typing import Any
 import logfire
 from langchain_core.messages import HumanMessage, SystemMessage
 from qdrant_client import QdrantClient
@@ -6,6 +7,21 @@ from app.agents.state import AgentState
 from app.config import settings
 from app.services.retrieval.embeddings import embed_query
 from app.services.retrieval.rerank import rerank_documents
+
+
+def _extract_text(content: Any) -> str:
+    """Normalize LLM message content (plain str or structured content-block list) to text."""
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+            elif isinstance(block, str):
+                parts.append(block)
+        return "\n".join(p for p in parts if p).strip()
+    return str(content).strip()
 
 
 def _get_llm():
@@ -96,7 +112,7 @@ def planner_node(state: AgentState) -> AgentState:
                     HumanMessage(content=query),
                 ]
             )
-            label = str(resp.content).strip().lower()
+            label = _extract_text(resp.content).lower()
             intent = "conversational" if "conversational" in label else "technical"
         except Exception as e:
             logfire.warning(f"Planner classification fallback to technical ({e}).")
@@ -179,4 +195,4 @@ def responder_node(state: AgentState) -> AgentState:
                 HumanMessage(content=user_prompt),
             ]
         )
-        return {"answer": str(resp.content).strip()}
+        return {"answer": _extract_text(resp.content)}
