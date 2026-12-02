@@ -36,6 +36,7 @@ class QueryResponse(BaseModel):
 
 
 @app.get("/")
+@app.get("/health")
 def health_check():
     return {
         "status": "healthy",

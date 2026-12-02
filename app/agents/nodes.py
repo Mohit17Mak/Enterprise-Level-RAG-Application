@@ -13,18 +13,22 @@ def _get_llm():
     Route through Portkey LLM Gateway when PORTKEY_API_KEY is configured,
     otherwise fall back to Groq (Llama 3.3) with secondary key failover, then Gemini.
     """
+    candidates = []
+
     if settings.PORTKEY_API_KEY and settings.GROQ_API_KEY:
         try:
             from langchain_openai import ChatOpenAI
             from portkey_ai import PORTKEY_GATEWAY_URL, createHeaders
 
             headers = createHeaders(api_key=settings.PORTKEY_API_KEY, provider="groq")
-            return ChatOpenAI(
-                model=settings.GROQ_MODEL,
-                api_key=settings.GROQ_API_KEY,
-                base_url=PORTKEY_GATEWAY_URL,
-                default_headers=headers,
-                temperature=0.2,
+            candidates.append(
+                ChatOpenAI(
+                    model=settings.GROQ_MODEL,
+                    api_key=settings.GROQ_API_KEY,
+                    base_url=PORTKEY_GATEWAY_URL,
+                    default_headers=headers,
+                    temperature=0.2,
+                )
             )
         except Exception as e:
             logfire.warning(f"Portkey gateway init skipped ({e}); using direct provider.")
@@ -32,22 +36,41 @@ def _get_llm():
     if settings.GROQ_API_KEY:
         from langchain_groq import ChatGroq
 
-        return ChatGroq(
-            model=settings.GROQ_MODEL,
-            api_key=settings.GROQ_API_KEY,
-            temperature=0.2,
+        candidates.append(
+            ChatGroq(
+                model=settings.GROQ_MODEL,
+                api_key=settings.GROQ_API_KEY,
+                temperature=0.2,
+            )
+        )
+
+    if settings.GROQ_FALLBACK_API_KEY:
+        from langchain_groq import ChatGroq
+
+        candidates.append(
+            ChatGroq(
+                model=settings.GROQ_MODEL,
+                api_key=settings.GROQ_FALLBACK_API_KEY,
+                temperature=0.2,
+            )
         )
 
     if settings.GEMINI_API_KEY:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        return ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
-            google_api_key=settings.GEMINI_API_KEY,
-            temperature=0.2,
+        candidates.append(
+            ChatGoogleGenerativeAI(
+                model="gemini-2.5-flash",
+                google_api_key=settings.GEMINI_API_KEY,
+                temperature=0.2,
+            )
         )
 
-    raise RuntimeError("No LLM API key configured (set GROQ_API_KEY or GEMINI_API_KEY in .env).")
+    if not candidates:
+        raise RuntimeError("No LLM API key configured (set GROQ_API_KEY or GEMINI_API_KEY in .env).")
+
+    primary, fallbacks = candidates[0], candidates[1:]
+    return primary.with_fallbacks(fallbacks) if fallbacks else primary
 
 
 def planner_node(state: AgentState) -> AgentState:
