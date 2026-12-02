@@ -1,9 +1,17 @@
 import argparse
 import os
+import sys
 import uuid
 from pathlib import Path
 import logfire
 from qdrant_client import QdrantClient, models
+
+try:
+    import pandas  # noqa: F401
+except Exception:
+    sys.modules["pandas"] = None  # type: ignore[assignment]
+
+logfire.configure(send_to_logfire="if-token-present")
 
 from app.config import settings
 from app.ingestion.chunking.splitter import chunk_text
