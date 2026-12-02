@@ -1,8 +1,16 @@
+import sys
 import uuid
 from typing import Any
 import logfire
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+
+# Prevent broken/blocked pandas DLLs (e.g. Windows App Control) from causing
+# noisy internal Logfire errors during json_schema.type_to_schema() introspection.
+try:
+    import pandas  # noqa: F401
+except Exception:
+    sys.modules["pandas"] = None  # type: ignore[assignment]
 
 from app.agents.graph import rag_graph
 from app.config import settings
